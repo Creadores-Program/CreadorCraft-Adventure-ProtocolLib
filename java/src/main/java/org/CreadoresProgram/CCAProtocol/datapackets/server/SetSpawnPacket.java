@@ -14,7 +14,7 @@ import java.io.IOException;
 @Setter
 @AllArgsConstructor
 @NoArgsConstructor
-public class SpawnEntityPacket implements DataPacket {
+public class SetSpawnPacket implements DataPacket {
     private Vector2 position;
 
     @Override

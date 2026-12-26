@@ -41,7 +41,7 @@ public class World {
         if (pos.getX() < 0 || pos.getX() >= maxX || pos.getY() < 0 || pos.getY() >= maxY) {
             throw new IndexOutOfBoundsException("Position outside the bounds of the world: " + pos);
         }
-        return pos.getY() + (pos.getX() * maxY);
+        return (int) (pos.getY() + (pos.getX() * maxY));
     }
 
     public void setBlock(Vector2 pos, int blockId) {

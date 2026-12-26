@@ -1,11 +1,11 @@
-package org.CreadoresProgram.CCAProtocol.data.ui.response;
+package org.CreadoresProgram.CCAProtocol.data.ui.responses;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.CreadoresProgram.CCAProtocol.data.ui.response.elements.CheckResponse;
-import org.CreadoresProgram.CCAProtocol.data.ui.response.elements.InputResponse;
+import org.CreadoresProgram.CCAProtocol.data.ui.responses.elements.CheckResponse;
+import org.CreadoresProgram.CCAProtocol.data.ui.responses.elements.InputResponse;
 
 import java.util.ArrayList;
 import java.util.List;

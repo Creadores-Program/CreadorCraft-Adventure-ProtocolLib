@@ -20,6 +20,6 @@ public enum ClickType{
                 return type;
             }
         }
-        throw new IllegalArgumentException("Unknown Click Type: 0x" + Integer.toHexString(code));
+        throw new IllegalArgumentException("Unknown Click Type: 0x" + Integer.toHexString(typeI));
     }
 }

@@ -21,6 +21,6 @@ public enum Weather{
                 return type;
             }
         }
-        throw new IllegalArgumentException("Unknown Weather Id: 0x" + Integer.toHexString(code));
+        throw new IllegalArgumentException("Unknown Weather Id: 0x" + Integer.toHexString(weatherId));
     }
 }

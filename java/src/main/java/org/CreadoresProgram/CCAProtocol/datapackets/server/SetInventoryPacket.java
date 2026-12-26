@@ -9,7 +9,7 @@ import lombok.Getter;
 public class SetInventoryPacket implements DataPacket {
 
     @Getter
-    private final int[] items;
+    private int[] items;
 
     public SetInventoryPacket(){
         this.items = new int[25];

@@ -1,4 +1,4 @@
-package org.CreadoresProgram.CCAProtocol.data.ui.response;
+package org.CreadoresProgram.CCAProtocol.data.ui.responses;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;

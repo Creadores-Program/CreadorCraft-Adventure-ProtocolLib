@@ -41,7 +41,7 @@ public enum Platform{
 
     public static Platform fromCode(int code) {
         for (Platform type : values()) {
-            if (type.code == code) {
+            if (type.platform == code) {
                 return type;
             }
         }
