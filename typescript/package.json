@@ -1,12 +1,22 @@
 {
   "name": "CCA-ProtocolLib",
   "version": "1.0.0",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "description": "Use the CreatorCraft Adventure network protocol to your liking",
+  "main": "./dist/cjs/org/CreadoresProgram/CCAProtocol/index.js",
+  "types": "./dist/cjs/org/CreadoresProgram/CCAProtocol/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/cjs/org/CreadoresProgram/CCAProtocol/index.d.ts",
+      "default": "./dist/cjs/org/CreadoresProgram/CCAProtocol/index.js"
+    }
+  },
+  "files": ["dist"],
   "scripts": {
-    "build": "tsc"
+    "build": "tsc -p tsconfig.cjs.json && tsc -p tsconfig.json",
+    "test": "node tests/integration.js self"
   },
   "devDependencies": {
-    "typescript": "^5.0.0"
+    "typescript": "^5.0.0",
+    "@types/node": "^22.0.0"
   }
 }

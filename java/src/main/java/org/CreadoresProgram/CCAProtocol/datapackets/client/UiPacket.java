@@ -7,8 +7,19 @@ import org.CreadoresProgram.CCAProtocol.datapackets.DataPacket;
 import io.netty.buffer.ByteBuf;
 import java.io.IOException;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.NoArgsConstructor;
+import lombok.AllArgsConstructor;
+
+@Setter
+@Getter
+@NoArgsConstructor
+@AllArgsConstructor
 public class UiPacket implements DataPacket {
+    
     private UIResponse response;
+
     @Override
     public void write(ByteBuf buffer) throws IOException{
         buffer.writeByte(this.response.getResponseId());

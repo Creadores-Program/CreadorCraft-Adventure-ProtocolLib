@@ -1,2 +1,5 @@
 java/target/*
 .vscode/*
+typescript/dist/*
+typescript/node_modules/*
+*.patch
