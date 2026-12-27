@@ -93,6 +93,7 @@ public class UiPacket implements DataPacket {
                 mui.setContent(BufferUtils.readString(buffer));
                 mui.setNegativeButton(BufferUtils.readString(buffer));
                 mui.setPositiveButton(BufferUtils.readString(buffer));
+                this.ui = mui;
                 break;
             case 0x02://Simple
                 SimpleUI sui = new SimpleUI();
@@ -105,6 +106,7 @@ public class UiPacket implements DataPacket {
                     button.setContent(BufferUtils.readString(buffer));
                     sui.addButton(button);
                 }
+                this.ui = sui;
                 break;
             case 0x03://Custom
                 CustomUI cui = new CustomUI();
@@ -144,6 +146,7 @@ public class UiPacket implements DataPacket {
                             break;
                     }
                 }
+                this.ui = cui;
         }
     }
 }

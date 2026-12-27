@@ -1,3 +1,3 @@
 export class CheckResponse {
-    public readonly options: String[] = [];
+    public readonly options: string[] = [];
 }
