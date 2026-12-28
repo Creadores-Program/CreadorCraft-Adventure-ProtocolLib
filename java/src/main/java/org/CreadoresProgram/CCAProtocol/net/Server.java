@@ -50,6 +50,11 @@ import java.util.concurrent.TimeUnit;
  * Las conexiones sin recibir datos durante {@link #READ_TIMEOUT_SECONDS} (2 minutos)
  * se cierran por time-out; para evitarlo el servidor envía un {@link PingPacket}
  * como heartbeat cada {@link #HEARTBEAT_SECONDS} (15 segundos), como indica el protocolo.
+ * <p>
+ * Bloqueo de IPs: el servidor puede {@link #banAddress(String) banAddress} una IP
+ * (por ejemplo si detectas un ataque o un abuso desde tu propio listener) y esa IP
+ * queda rechazada. La librería solo ofrece el bloqueo; la detección de ataques te
+ * corresponde a ti, que conoces tu juego.
  */
 public class Server{
     /** Timeout de lectura por defecto: 2 minutos sin recibir datos. */
@@ -70,6 +75,7 @@ public class Server{
     private Channel serverChannel;
     private ScheduledExecutorService heartbeatExecutor;
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
+    private final Set<String> bannedAddresses = ConcurrentHashMap.newKeySet();
 
     /** Crea un servidor en {@code ip:port}. Asígnale un listener y enciéndelo con {@link #start()}. */
     public Server(String ip, int port){
@@ -177,6 +183,47 @@ public class Server{
         return Collections.unmodifiableSet(clients);
     }
 
+    /**
+     * Bloquea una IP: se cierran sus conexiones actuales y se rechazan sus nuevas
+     * conexiones hasta que se desbloquee. Útil, por ejemplo, si desde tu listener
+     * detectas un ataque (DDoS o abuso) desde una IP: la detección es tuya, el
+     * bloqueo lo hace la librería.
+     * <p>
+     * La IP es la cadena que devuelve {@link Client#getIp()} (dirección del host,
+     * p. ej. {@code 192.0.2.1}).
+     */
+    public void banAddress(String ip){
+        checkIp(ip);
+        bannedAddresses.add(ip);
+        for(Client client : clients){
+            if(ip.equals(client.getIp())){
+                client.disconnect();
+            }
+        }
+    }
+
+    /** Desbloquea una IP bloqueada: podrá volver a conectarse. */
+    public void unbanAddress(String ip){
+        checkIp(ip);
+        bannedAddresses.remove(ip);
+    }
+
+    /** ¿Está la IP bloqueada con {@link #banAddress(String)}? */
+    public boolean isAddressBanned(String ip){
+        return ip != null && bannedAddresses.contains(ip);
+    }
+
+    /** IPs bloqueadas en este momento. */
+    public Set<String> getBannedAddresses(){
+        return Collections.unmodifiableSet(bannedAddresses);
+    }
+
+    private static void checkIp(String ip){
+        if(ip == null || ip.isEmpty()){
+            throw new IllegalArgumentException("Ip cannot be null or empty");
+        }
+    }
+
     public String getIp(){
         return ip;
     }
@@ -197,9 +244,25 @@ public class Server{
         }
     }
 
+    private boolean isRemoteAddressBanned(SocketChannel ch){
+        if(bannedAddresses.isEmpty()){
+            return false;
+        }
+        InetSocketAddress remote = (InetSocketAddress) ch.remoteAddress();
+        if(remote == null || remote.getAddress() == null){
+            return false;
+        }
+        return bannedAddresses.contains(remote.getAddress().getHostAddress());
+    }
+
     private final class ServerInitializer extends ChannelInitializer<SocketChannel>{
         @Override
         protected void initChannel(SocketChannel ch){
+            if(isRemoteAddressBanned(ch)){
+                // IP bloqueada: se rechaza la conexión antes de procesar nada
+                ch.close();
+                return;
+            }
             ChannelPipeline pipeline = ch.pipeline();
             if(sslContext != null){
                 pipeline.addLast(sslContext.newHandler(ch.alloc()));

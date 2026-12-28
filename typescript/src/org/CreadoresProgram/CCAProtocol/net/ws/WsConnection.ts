@@ -1,4 +1,16 @@
-import { Socket } from "net";
+import { Socket } from "node:net";
+import { Buffer } from "node:buffer";
+
+/** Normaliza la IP remota: quita el prefijo IPv6 de IPv4 embebido (::ffff:127.0.0.1 → 127.0.0.1). */
+export function normalizeIp(address: string | undefined): string | null{
+    if(address === undefined){
+        return null;
+    }
+    if(address.startsWith("::ffff:") && address.includes(".")){
+        return address.slice("::ffff:".length);
+    }
+    return address;
+}
 
 /** Tamaño máximo aceptado por frame binario (los DataPackets son pequeños). */
 const MAX_FRAME_PAYLOAD = 64 * 1024 * 1024;
@@ -39,7 +51,8 @@ export class WsConnection{
     }
 
     public getRemoteAddress(): string{
-        return this.socket.remoteAddress ?? "unknown";
+        const address = normalizeIp(this.socket.remoteAddress);
+        return address === null ? "unknown" : address;
     }
 
     public getRemotePort(): number{
@@ -215,8 +228,8 @@ export class WsConnection{
     }
 
     private scheduleDestroy(): void{
+        // Nota: sin timer.unref(): en Deno los timers son numbers y no lo tienen.
         this.closeTimer = setTimeout(() => this.socket.destroy(), 1000);
-        this.closeTimer.unref();
     }
 
     private handleSocketClosed(): void{

@@ -118,7 +118,7 @@ export class Client{
         this.connectStarted = true;
         const WebSocketImpl = (globalThis as {WebSocket?: new (url: string) => NativeWebSocket}).WebSocket;
         if(WebSocketImpl === undefined){
-            throw new Error("No global WebSocket available: use Node 22+ or a browser.");
+            throw new Error("No global WebSocket available: use Node 22+, Deno, Bun or a browser.");
         }
         const ws = new WebSocketImpl(`${this.secure ? "wss" : "ws"}://${this.ip}:${this.port}/`);
         ws.binaryType = "arraybuffer";

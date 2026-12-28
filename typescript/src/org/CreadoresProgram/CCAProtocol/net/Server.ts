@@ -24,6 +24,11 @@ import { WsConnection } from "./ws/WsConnection";
  * datos durante READ_TIMEOUT_MS (2 minutos) se cierran por time-out; para
  * evitarlo el servidor envía un PingPacket como heartbeat cada
  * HEARTBEAT_MS (15 segundos), como indica el protocolo.
+ *
+ * Bloqueo de IPs: el servidor puede banAddress(ip) una IP (por ejemplo si
+ * detectas un ataque o un abuso desde tu propio listener) y esa IP queda
+ * rechazada. La librería solo ofrece el bloqueo; la detección de ataques te
+ * corresponde a ti, que conoces tu juego.
  */
 export class Server{
     /** Timeout de lectura por defecto: 2 minutos sin recibir datos. */
@@ -40,6 +45,7 @@ export class Server{
     private wsServer: WsServer | null = null;
     private running = false;
     private readonly clients: Set<Client> = new Set();
+    private readonly bannedAddresses: Set<string> = new Set();
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     /** Crea un servidor en ip:port. Asígnale un listener y enciéndelo con start(). */
@@ -74,23 +80,32 @@ export class Server{
         this.tlsOptions = tls;
     }
 
-    /** Enciende el servidor y empieza a aceptar conexiones. */
-    public start(): void{
+    /**
+     * Enciende el servidor y empieza a aceptar conexiones. Devuelve una
+     * promesa que resuelve cuando el puerto quedó en escucha (en Deno el bind
+     * es asíncrono: haz `await server.start()` antes de conectar clientes).
+     */
+    public start(): Promise<void>{
         if(this.running){
             throw new Error("Server is already running");
         }
         this.wsServer = new WsServer();
         this.wsServer.onConnection = (conn) => this.handleConnection(conn);
-        this.wsServer.start(this.ip, this.port, this.tlsOptions, () => {
-            const boundPort = this.wsServer?.getPort() ?? null;
-            if(this.port === 0 && boundPort !== null){
-                this.port = boundPort;
-            }
+        this.wsServer.isAddressAllowed = (ip) => !this.bannedAddresses.has(ip);
+        const bound = new Promise<void>((resolve) => {
+            this.wsServer?.start(this.ip, this.port, this.tlsOptions, () => {
+                const boundPort = this.wsServer?.getPort() ?? null;
+                if(this.port === 0 && boundPort !== null){
+                    this.port = boundPort;
+                }
+                resolve();
+            });
         });
         this.running = true;
         if(this.heartbeatMs > 0){
             this.heartbeatTimer = setInterval(() => this.sendHeartbeats(), this.heartbeatMs);
         }
+        return bound;
     }
 
     /** Apaga el servidor: desconecta todos los clientes (se llama onDisconnect en cada uno). */
@@ -118,6 +133,47 @@ export class Server{
     /** Clientes conectados en este momento. */
     public getClients(): Client[]{
         return [...this.clients];
+    }
+
+    /**
+     * Bloquea una IP: se cierran sus conexiones actuales y se rechazan sus
+     * nuevas conexiones hasta que se desbloquee. Útil, por ejemplo, si desde tu
+     * listener detectas un ataque (DDoS o abuso) desde una IP: la detección es
+     * tuya, el bloqueo lo hace la librería.
+     *
+     * La IP es la cadena que devuelve Client.getIp() (dirección del host,
+     * p. ej. "192.0.2.1").
+     */
+    public banAddress(ip: string): void{
+        this.checkIp(ip);
+        this.bannedAddresses.add(ip);
+        for(const client of [...this.clients]){
+            if(client.getIp() === ip){
+                client.disconnect();
+            }
+        }
+    }
+
+    /** Desbloquea una IP bloqueada: podrá volver a conectarse. */
+    public unbanAddress(ip: string): void{
+        this.checkIp(ip);
+        this.bannedAddresses.delete(ip);
+    }
+
+    /** ¿Está la IP bloqueada con banAddress()? */
+    public isAddressBanned(ip: string): boolean{
+        return this.bannedAddresses.has(ip);
+    }
+
+    /** IPs bloqueadas en este momento. */
+    public getBannedAddresses(): string[]{
+        return [...this.bannedAddresses];
+    }
+
+    private checkIp(ip: string): void{
+        if(typeof ip !== "string" || ip.length === 0){
+            throw new Error("Ip cannot be null or empty");
+        }
     }
 
     public getIp(): string{

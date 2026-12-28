@@ -23,13 +23,14 @@ import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Test de integración de la capa de red (sin framework: solo java).
  *
  * Modos:
- * - self                  ejecuta la suite completa (registry, API, intercambio, timeout, heartbeat, stop)
+ * - self                  ejecuta la suite completa (registry, API, intercambio, timeout, heartbeat, stop, bloqueo de IPs)
  * - server &lt;port&gt;      arranca un servidor que intercambia la batería de packets (para el test cruzado con TS)
  * - client &lt;host&gt; &lt;port&gt; conecta a un servidor e intercambia la batería (para el test cruzado con TS)
  */
@@ -50,6 +51,7 @@ public class IntegrationTest{
             testServerTimeout();
             testHeartbeatKeepsAlive();
             testStop();
+            testBanAddress();
         }else if(mode.equals("server")){
             runServer(Integer.parseInt(args[1]));
         }else if(mode.equals("client")){
@@ -294,6 +296,97 @@ public class IntegrationTest{
         }catch(Exception e){
             return false;
         }
+    }
+
+    private static void testBanAddress() throws Exception{
+        System.out.println("== testBanAddress ==");
+        Server server = new Server("127.0.0.1", 0, 30, 0);
+        AtomicInteger connects = new AtomicInteger(0);
+        CountDownLatch firstServerGone = new CountDownLatch(1);
+        CountDownLatch firstClientGone = new CountDownLatch(1);
+        server.setConnectionListener(new ConnectionListener(){
+            @Override
+            public void onConnect(Client client){
+                connects.incrementAndGet();
+            }
+
+            @Override
+            public void onDisconnect(Client client){
+                firstServerGone.countDown();
+            }
+        });
+        server.start();
+        int port = server.getPort();
+
+        checkEq("ip no bloqueada al inicio", false, server.isAddressBanned("127.0.0.1"));
+        try{
+            server.banAddress(null);
+            checkEq("banAddress(null) lanza", true, false);
+        }catch(IllegalArgumentException e){
+            checkEq("banAddress(null) lanza", true, true);
+        }
+
+        Client client = new Client("127.0.0.1", port, 30, 0);
+        client.setConnectionListener(new ConnectionListener(){
+            @Override
+            public void onDisconnect(Client c){
+                firstClientGone.countDown();
+            }
+        });
+        client.connect();
+        awaitValue(connects, 1, 5000);
+        checkEq("primer cliente conectado", 1, connects.get());
+
+        // Bloquear la IP: el cliente conectado debe desconectarse
+        server.banAddress("127.0.0.1");
+        checkEq("isAddressBanned tras ban", true, server.isAddressBanned("127.0.0.1"));
+        checkEq("getBannedAddresses contiene la ip", true, server.getBannedAddresses().contains("127.0.0.1"));
+        checkEq("ban desconecta al cliente (servidor)", true, firstServerGone.await(5, TimeUnit.SECONDS));
+        checkEq("ban desconecta al cliente (cliente)", true, firstClientGone.await(5, TimeUnit.SECONDS));
+
+        // Mientras está bloqueada, una nueva conexión se rechaza sin onConnect
+        AtomicBoolean rejectedConnected = new AtomicBoolean(false);
+        CountDownLatch rejectedGone = new CountDownLatch(1);
+        Client rejected = new Client("127.0.0.1", port, 30, 0);
+        rejected.setConnectionListener(new ConnectionListener(){
+            @Override
+            public void onConnect(Client c){
+                rejectedConnected.set(true);
+            }
+
+            @Override
+            public void onDisconnect(Client c){
+                rejectedGone.countDown();
+            }
+        });
+        rejected.connect();
+        checkEq("conexion de ip bloqueada rechazada", true, rejectedGone.await(5, TimeUnit.SECONDS));
+        checkEq("sin onConnect para ip bloqueada", false, rejectedConnected.get());
+        checkEq("sin clientes tras rechazo", true, server.getClients().isEmpty());
+        checkEq("sigue habiendo 1 connect", 1, connects.get());
+
+        // Desbloquear: la IP vuelve a poder conectarse
+        server.unbanAddress("127.0.0.1");
+        checkEq("isAddressBanned tras unban", false, server.isAddressBanned("127.0.0.1"));
+        Client client2 = new Client("127.0.0.1", port, 30, 0);
+        client2.setConnectionListener(new ConnectionListener(){});
+        client2.connect();
+        awaitValue(connects, 2, 5000);
+        checkEq("reconecta tras desbloquear", 2, connects.get());
+        client2.disconnect();
+        server.stop();
+    }
+
+    /** Espera (hasta timeoutMs) a que el contador llegue a expected; devuelve su valor final. */
+    private static int awaitValue(AtomicInteger counter, int expected, long timeoutMs) throws InterruptedException{
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while(System.currentTimeMillis() < deadline){
+            if(counter.get() >= expected){
+                return counter.get();
+            }
+            Thread.sleep(25);
+        }
+        return counter.get();
     }
 
     private static void runServer(int port) throws Exception{

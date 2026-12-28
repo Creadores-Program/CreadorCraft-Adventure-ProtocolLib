@@ -3,7 +3,7 @@
  * Test de integración de la capa de red TypeScript (sin framework).
  *
  * Modos:
- * - self                  ejecuta la suite completa (registry, API, intercambio, timeout, heartbeat, stop)
+ * - self                  ejecuta la suite completa (registry, API, intercambio, timeout, heartbeat, stop, bloqueo de IPs)
  * - server <port>         arranca un servidor que intercambia la batería de packets (para el test cruzado con Java)
  * - client <host> <port>  conecta a un servidor e intercambia la batería (para el test cruzado con Java)
  */
@@ -95,7 +95,7 @@ async function testApiGuards(){
             guardsDone.resolve(client);
         }
     });
-    server.start();
+    await server.start();
     const port = server.getPort();
     checkEq("port en escucha", true, port === freePort && port > 0);
 
@@ -148,7 +148,7 @@ async function testExchange(){
             checkEq("server onDisconnect", true, true);
         }
     });
-    server.start();
+    await server.start();
     const port = server.getPort();
 
     const client = new Client("127.0.0.1", port, 15000, 0);
@@ -186,7 +186,7 @@ async function testServerTimeout(){
             timedOut.resolve();
         }
     });
-    server.start();
+    await server.start();
     const client = new Client("127.0.0.1", server.getPort(), 30000, 0);
     client.setConnectionListener({});
     client.connect();
@@ -203,7 +203,7 @@ async function testHeartbeatKeepsAlive(){
             serverDisconnected = true;
         }
     });
-    server.start();
+    await server.start();
     const client = new Client("127.0.0.1", server.getPort(), 30000, 1000);
     let clientDisconnected = false;
     client.setConnectionListener({
@@ -237,7 +237,7 @@ async function testStop(){
             serverDisconnects.resolve();
         }
     });
-    server.start();
+    await server.start();
     const client = new Client("127.0.0.1", server.getPort(), 30000, 0);
     client.setConnectionListener({
         onDisconnect(){
@@ -254,6 +254,78 @@ async function testStop(){
     checkEq("isRunning tras stop", false, server.isRunning());
     server.stop();
     checkEq("stop idempotente", true, true);
+}
+
+async function testBanAddress(){
+    console.log("== testBanAddress ==");
+    const server = new Server("127.0.0.1", await getFreePort(), 30000, 0);
+    const state = {connects: 0, serverGone: false, clientGone: false};
+    server.setConnectionListener({
+        onConnect(){
+            state.connects++;
+        },
+        onDisconnect(){
+            state.serverGone = true;
+        }
+    });
+    await server.start();
+    const port = server.getPort();
+
+    checkEq("ip no bloqueada al inicio", false, server.isAddressBanned("127.0.0.1"));
+    try{
+        server.banAddress(null);
+        checkEq("banAddress(null) lanza", true, false);
+    }catch(e){
+        checkEq("banAddress(null) lanza", true, e instanceof Error && e.message.includes("null or empty"));
+    }
+
+    const client = new Client("127.0.0.1", port, 30000, 0);
+    client.setConnectionListener({
+        onDisconnect(){
+            state.clientGone = true;
+        }
+    });
+    client.connect();
+    await waitFor(() => state.connects === 1, 5000);
+    checkEq("primer cliente conectado", 1, state.connects);
+
+    // Bloquear la IP: el cliente conectado debe desconectarse
+    server.banAddress("127.0.0.1");
+    checkEq("isAddressBanned tras ban", true, server.isAddressBanned("127.0.0.1"));
+    checkEq("getBannedAddresses contiene la ip", true, server.getBannedAddresses().includes("127.0.0.1"));
+    await waitFor(() => state.clientGone && state.serverGone, 5000);
+    checkEq("ban desconecta al cliente (cliente)", true, state.clientGone);
+    checkEq("ban desconecta al cliente (servidor)", true, state.serverGone);
+
+    // Mientras está bloqueada, una nueva conexión se rechaza sin onConnect
+    const rejected = new Client("127.0.0.1", port, 30000, 0);
+    let rejectedConnected = false;
+    let rejectedGone = false;
+    rejected.setConnectionListener({
+        onConnect(){
+            rejectedConnected = true;
+        },
+        onDisconnect(){
+            rejectedGone = true;
+        }
+    });
+    rejected.connect();
+    await waitFor(() => rejectedGone, 5000);
+    checkEq("conexion de ip bloqueada rechazada", true, rejectedGone);
+    checkEq("sin onConnect para ip bloqueada", false, rejectedConnected);
+    checkEq("sin clientes tras rechazo", true, server.getClients().length === 0);
+    checkEq("sigue habiendo 1 connect", 1, state.connects);
+
+    // Desbloquear: la IP vuelve a poder conectarse
+    server.unbanAddress("127.0.0.1");
+    checkEq("isAddressBanned tras unban", false, server.isAddressBanned("127.0.0.1"));
+    const client2 = new Client("127.0.0.1", port, 30000, 0);
+    client2.setConnectionListener({});
+    client2.connect();
+    await waitFor(() => state.connects === 2, 5000);
+    checkEq("reconecta tras desbloquear", 2, state.connects);
+    client2.disconnect();
+    server.stop();
 }
 
 async function runServer(port){
@@ -277,7 +349,7 @@ async function runServer(port){
             clientGone.resolve();
         }
     });
-    server.start();
+    await server.start();
     console.log("SERVER-READY " + server.getPort());
     checkEq("bateria del cliente verificada", true, await withTimeout(clientBatteryDone.promise, 60000));
     checkEq("cliente desconectado", true, await withTimeout(clientGone.promise, 20000));
@@ -411,6 +483,18 @@ function sleep(ms){
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/** Espera (hasta ms) a que la condición sea true; devuelve su valor final. */
+async function waitFor(predicate, ms){
+    const deadline = Date.now() + ms;
+    while(Date.now() < deadline){
+        if(predicate()){
+            return true;
+        }
+        await sleep(25);
+    }
+    return predicate();
+}
+
 function getFreePort(){
     const net = require("net");
     return new Promise(resolve => {
@@ -438,6 +522,7 @@ async function main(){
         await testServerTimeout();
         await testHeartbeatKeepsAlive();
         await testStop();
+        await testBanAddress();
     }else if(mode === "server"){
         await runServer(parseInt(process.argv[3], 10));
     }else if(mode === "client"){

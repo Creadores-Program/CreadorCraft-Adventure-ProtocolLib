@@ -117,7 +117,7 @@ client.setConnectionListener({
 client.connect();
 ```
 
-El `Client` de TypeScript funciona en Node 22+ y en navegadores (usa el `WebSocket` global). El `Server` requiere Node.
+El `Client` de TypeScript funciona en Node 22+, Deno, Bun y navegadores (usa el `WebSocket` global). El `Server` tampoco tiene dependencias: usa solo los módulos `node:*` que Node, Deno y Bun implementan. El paquete npm publica un build dual **ESM + CommonJS** (`import` y `require`). `server.start()` devuelve una promesa que resuelve cuando el puerto quedó en escucha: haz `await server.start()` antes de conectar clientes (en Deno es lo esperado; en Node y Bun también es válido).
 
 ## Detalles de la conexión
 
@@ -125,6 +125,7 @@ El `Client` de TypeScript funciona en Node 22+ y en navegadores (usa el `WebSock
 * **Timeout**: la conexión se cierra si pasan **2 minutos sin recibir datos** (time-out), como indica el protocolo.
 * **Heartbeat**: para evitarlo, `Server` y `Client` envían automáticamente un `PingPacket` cada **15 segundos**, como indica el protocolo.
 * **TLS (WSS)**: `server.setSslContext(sslContext)` en Java / `server.setTls({key, cert})` en TS para servir `wss://`; `client.setSslContext(...)` / `client.setTls(true)` para conectarse con `wss://`. Los servidores oficiales del juego deben usar WSS.
+* **Bloqueo de IPs**: `server.banAddress(ip)` bloquea una IP: se cierran sus conexiones actuales y se rechazan sus nuevas conexiones; `server.unbanAddress(ip)` la desbloquea, `server.isAddressBanned(ip)` la consulta y `server.getBannedAddresses()` lista las bloqueadas. La librería solo ofrece el bloqueo: **la detección de un ataque (DDoS o abuso) la haces tú**, que conoces tu juego, y llamas a `banAddress` cuando lo decides (por ejemplo, `server.banAddress(client.getIp())` desde el listener).
 * **Listeners**: se ejecutan en hilos de red (Java) / asíncronamente (TS); sincroniza tu estado si lo compartes.
 * **PacketRegistry**: además de los opcodes oficiales, puedes registrar tus propios DataPackets con `PacketRegistry.registerPacket(opcode, direccion, MiPacket.class)`.
 
@@ -167,7 +168,6 @@ El `Client` de TypeScript funciona en Node 22+ y en navegadores (usa el `WebSock
 | 0x21 | StopSound | Servidor → Cliente |
 | 0x22 | SetItemHand | Bidireccional |
 
-> Nota: la documentación oficial listaba `BlockUpdateDatapacket` y `SetItemHandDatapacket` con el mismo ID 0x16. `SetItemHandDatapacket` usa **0x22** (el primer ID libre) en esta librería, manteniendo todos los demás IDs documentados.
 
 ## Compilar y testear
 
@@ -178,7 +178,7 @@ cd java
 mvn package
 ```
 
-TypeScript (requiere Node 22+):
+TypeScript (requiere Node 22+; también funciona en Deno y Bun):
 
 ```bash
 cd typescript
@@ -186,6 +186,15 @@ npm install
 npm run build
 npm test
 ```
+
+`npm test` ejecuta la suite de integración sobre el build CommonJS y un check del build ESM. Con Deno o Bun instalados, el check ESM corre igual:
+
+```bash
+deno run -A tests/esm-check.mjs  # Deno
+bun tests/esm-check.mjs          # Bun
+```
+
+GitHub Actions (`.github/workflows/build.yml`) construye el **JAR** y el **paquete npm (`.tgz`)** y ejecuta los tests de ambos en cada push y pull request.
 
 Tests de integración (incluye paridad binaria Java ↔ TypeScript en ambas direcciones):
 
